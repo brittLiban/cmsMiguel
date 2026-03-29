@@ -1,0 +1,15 @@
+node_modules
+.next
+dist
+coverage
+.turbo
+.env
+.env.local
+.env.production
+*.log
+apps/api/generated
+apps/api/prisma/migrations
+apps/api/uploads
+playwright-report
+test-results
+

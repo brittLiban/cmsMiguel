@@ -1,0 +1,32 @@
+{
+  "name": "book-platform",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "npm@11.6.2",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace @book-platform/web",
+    "dev:api": "npm run dev --workspace @book-platform/api",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "playwright test",
+    "prisma:generate": "npm run prisma:generate --workspace @book-platform/api",
+    "prisma:migrate": "npm run prisma:migrate --workspace @book-platform/api"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^9.4.0",
+    "argon2": "^0.44.0",
+    "fastify-raw-body": "^5.0.0",
+    "minio": "^8.0.7",
+    "nodemailer": "^8.0.4",
+    "stripe": "^21.0.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.58.2",
+    "@types/nodemailer": "^7.0.11"
+  }
+}

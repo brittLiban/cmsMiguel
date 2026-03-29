@@ -1,0 +1,297 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum AddressType {
+  BILLING
+  SHIPPING
+}
+
+enum BookType {
+  DIGITAL
+  PHYSICAL
+  BOTH
+}
+
+enum AssetKind {
+  COVER_IMAGE
+  DIGITAL_BOOK
+}
+
+enum CartStatus {
+  ACTIVE
+  CONVERTED
+  ABANDONED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  FULFILLED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum FulfillmentStatus {
+  UNFULFILLED
+  PARTIAL
+  FULFILLED
+}
+
+model User {
+  id                String           @id @default(uuid()) @db.Uuid
+  email             String           @unique
+  passwordHash      String
+  firstName         String?
+  lastName          String?
+  role              UserRole         @default(CUSTOMER)
+  status            UserStatus       @default(ACTIVE)
+  emailVerifiedAt   DateTime?
+  resetTokenHash    String?
+  resetTokenExpires DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  addresses         UserAddress[]
+  carts             Cart[]
+  orders            Order[]
+  uploadedAssets    Asset[]
+  adminAuditLogs    AdminAuditLog[]
+  sessions          Session[]
+}
+
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @db.Uuid
+  tokenHash    String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  lastSeenAt   DateTime @default(now())
+  userAgent    String?
+  ipAddress    String?
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model UserAddress {
+  id         String      @id @default(uuid()) @db.Uuid
+  userId     String      @db.Uuid
+  type       AddressType
+  fullName   String
+  line1      String
+  line2      String?
+  city       String
+  state      String?
+  postalCode String
+  country    String
+  phone      String?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Asset {
+  id               String    @id @default(uuid()) @db.Uuid
+  bucket           String
+  objectKey        String
+  originalFilename String
+  mimeType         String
+  sizeBytes        Int
+  checksum         String?
+  assetKind        AssetKind
+  uploadedByUserId String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  uploadedByUser   User?     @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+  coverBooks       Book[]    @relation("BookCoverAsset")
+  digitalBooks     Book[]    @relation("BookDigitalAsset")
+  orderItems       OrderItem[]
+
+  @@index([uploadedByUserId])
+}
+
+model Book {
+  id                 String    @id @default(uuid()) @db.Uuid
+  slug               String    @unique
+  title              String
+  description        String
+  shortDescription   String?
+  sku                String?   @unique
+  bookType           BookType
+  priceCents         Int
+  currency           String    @default("USD")
+  isPublished        Boolean   @default(false)
+  coverImageAssetId  String?   @db.Uuid
+  digitalFileAssetId String?   @db.Uuid
+  inventoryQuantity  Int?
+  trackInventory     Boolean   @default(false)
+  allowBackorder     Boolean   @default(false)
+  publishedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+  coverImageAsset    Asset?    @relation("BookCoverAsset", fields: [coverImageAssetId], references: [id], onDelete: SetNull)
+  digitalFileAsset   Asset?    @relation("BookDigitalAsset", fields: [digitalFileAssetId], references: [id], onDelete: SetNull)
+  cartItems          CartItem[]
+  orderItems         OrderItem[]
+
+  @@index([isPublished, title])
+}
+
+model Cart {
+  id        String      @id @default(uuid()) @db.Uuid
+  userId    String?     @db.Uuid
+  status    CartStatus  @default(ACTIVE)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  user      User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items     CartItem[]
+
+  @@index([userId, status])
+}
+
+model CartItem {
+  id             String   @id @default(uuid()) @db.Uuid
+  cartId         String   @db.Uuid
+  bookId         String   @db.Uuid
+  quantity       Int
+  unitPriceCents Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  cart           Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  book           Book     @relation(fields: [bookId], references: [id], onDelete: Restrict)
+
+  @@unique([cartId, bookId])
+  @@index([cartId])
+}
+
+model Order {
+  id                     String             @id @default(uuid()) @db.Uuid
+  orderNumber            String             @unique
+  userId                 String             @db.Uuid
+  status                 OrderStatus        @default(PENDING)
+  paymentStatus          PaymentStatus      @default(PENDING)
+  fulfillmentStatus      FulfillmentStatus  @default(UNFULFILLED)
+  currency               String             @default("USD")
+  subtotalCents          Int
+  discountCents          Int                @default(0)
+  shippingCents          Int                @default(0)
+  taxCents               Int                @default(0)
+  totalCents             Int
+  billingAddressSnapshot Json
+  shippingAddressSnapshot Json?
+  customerEmail          String
+  placedAt               DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  user                   User               @relation(fields: [userId], references: [id], onDelete: Restrict)
+  items                  OrderItem[]
+  payments               Payment[]
+  emailLogs              EmailLog[]
+
+  @@index([userId, createdAt])
+}
+
+model OrderItem {
+  id                    String    @id @default(uuid()) @db.Uuid
+  orderId               String    @db.Uuid
+  bookId                String    @db.Uuid
+  titleSnapshot         String
+  bookTypeSnapshot      BookType
+  quantity              Int
+  unitPriceCents        Int
+  lineTotalCents        Int
+  digitalAssetIdSnapshot String?  @db.Uuid
+  fulfilledAt           DateTime?
+  createdAt             DateTime  @default(now())
+  order                 Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  book                  Book      @relation(fields: [bookId], references: [id], onDelete: Restrict)
+  digitalAsset          Asset?    @relation(fields: [digitalAssetIdSnapshot], references: [id], onDelete: SetNull)
+  downloadEvents        DownloadEvent[]
+
+  @@index([orderId])
+  @@index([bookId])
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  orderId           String        @db.Uuid
+  provider          String
+  providerPaymentId String?
+  status            PaymentStatus @default(PENDING)
+  amountCents       Int
+  currency          String
+  rawResponse       Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+  order             Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model DownloadEvent {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  orderItemId String    @db.Uuid
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([userId, orderItemId])
+}
+
+model EmailLog {
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String?   @db.Uuid
+  orderId           String?   @db.Uuid
+  templateKey       String
+  recipientEmail    String
+  status            String
+  providerMessageId String?
+  errorMessage      String?
+  sentAt            DateTime?
+  createdAt         DateTime  @default(now())
+  order             Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([userId, orderId])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  adminUserId String   @db.Uuid
+  action      String
+  entityType  String
+  entityId    String
+  beforeData  Json?
+  afterData   Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  adminUser   User     @relation(fields: [adminUserId], references: [id], onDelete: Restrict)
+
+  @@index([adminUserId, createdAt])
+}
